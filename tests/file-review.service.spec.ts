@@ -30,6 +30,11 @@ async function workspace(): Promise<string> {
   return root
 }
 
+// Node exposes only writable/read-only mode distinctions on Windows.
+function fixtureMode(posix: number): number {
+  return process.platform === 'win32' ? (posix & 0o200 ? 0o666 : 0o444) : posix
+}
+
 function fakeAgent(cwd: string): Agent {
   return {
     session: { header: { cwd } },
@@ -68,7 +73,7 @@ describe('Host file-review change engine', () => {
               newText: 'created\n',
               oldStart: 1,
               newStart: 1,
-              lifecycle: { kind: 'create', mode: 0o640 },
+              lifecycle: { kind: 'create', mode: fixtureMode(0o640) },
             },
           ],
         },
@@ -90,7 +95,7 @@ describe('Host file-review change engine', () => {
       files: [{ path: 'created.txt', state: 'applied', changed: true }],
     })
     expect(await readFile(filename, 'utf8')).toBe('created\n')
-    expect((await lstat(filename)).mode & 0o777).toBe(0o640)
+    expect((await lstat(filename)).mode & 0o777).toBe(fixtureMode(0o640))
   })
 
   // 验证空文件也能撤销和恢复；若实际权限与快照不一致，则报告冲突并保留文件。
@@ -108,7 +113,7 @@ describe('Host file-review change engine', () => {
           path: 'empty.txt',
           oldText: null,
           newText: '',
-          lifecycle: { kind: 'create', mode: 0o600 },
+          lifecycle: { kind: 'create', mode: fixtureMode(0o600) },
         },
       ],
     }
@@ -119,7 +124,7 @@ describe('Host file-review change engine', () => {
           path: 'drifted.txt',
           oldText: null,
           newText: 'content',
-          lifecycle: { kind: 'create', mode: 0o640 },
+          lifecycle: { kind: 'create', mode: fixtureMode(0o444) },
         },
       ],
     }
@@ -177,7 +182,7 @@ describe('Host file-review change engine', () => {
               newText: '',
               oldStart: 1,
               newStart: 1,
-              lifecycle: { kind: 'delete', mode: 0o600 },
+              lifecycle: { kind: 'delete', mode: fixtureMode(0o600) },
             },
           ],
         },
@@ -188,7 +193,7 @@ describe('Host file-review change engine', () => {
       files: [{ path: 'deleted.txt', state: 'undone', changed: true }],
     })
     expect(await readFile(filename, 'utf8')).toBe('deleted\n')
-    expect((await lstat(filename)).mode & 0o777).toBe(0o600)
+    expect((await lstat(filename)).mode & 0o777).toBe(fixtureMode(0o600))
 
     expect(await applyChange(agent, { ...request, action: 'redo' })).toEqual({
       files: [{ path: 'deleted.txt', state: 'applied', changed: true }],
@@ -212,7 +217,7 @@ describe('Host file-review change engine', () => {
               path: 'created-edited.txt',
               oldText: null,
               newText: 'A',
-              lifecycle: { kind: 'create', mode: 0o640 },
+              lifecycle: { kind: 'create', mode: fixtureMode(0o640) },
             },
             { path: 'created-edited.txt', oldText: 'A', newText: 'B' },
           ],
@@ -225,7 +230,7 @@ describe('Host file-review change engine', () => {
               path: 'edited-deleted.txt',
               oldText: 'edited',
               newText: '',
-              lifecycle: { kind: 'delete', mode: 0o644 },
+              lifecycle: { kind: 'delete', mode: fixtureMode(0o644) },
             },
           ],
         },
@@ -236,7 +241,7 @@ describe('Host file-review change engine', () => {
               path: 'replaced.txt',
               oldText: 'old',
               newText: '',
-              lifecycle: { kind: 'delete', mode: 0o644 },
+              lifecycle: { kind: 'delete', mode: fixtureMode(0o644) },
             },
             {
               path: 'replaced.txt',
@@ -469,7 +474,7 @@ describe('Host file-review change engine', () => {
       files: [change('script.sh', 'OLD', 'NEW')],
     })
     expect(await readFile(filename, 'utf8')).toBe('OLD')
-    expect((await lstat(filename)).mode & 0o777).toBe(0o640)
+    expect((await lstat(filename)).mode & 0o777).toBe(fixtureMode(0o640))
   })
 
   // 验证非 UTF-8 文件返回明确错误，会话没有工作区时拒绝执行状态查询。

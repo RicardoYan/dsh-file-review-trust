@@ -80,7 +80,7 @@ const config: UserConfig[] = [
     deps: {
       neverBundle: [...CLIENT_EXTERNALS],
       alwaysBundle: [
-        '@deepseek-ai/dsh-session/surface',
+        '@deepseek-ai/dsh-session/types',
         '@deepseek-ai/dsh-util-workspace-path',
         'diff',
         'zod',

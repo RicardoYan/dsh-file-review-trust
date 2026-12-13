@@ -156,7 +156,7 @@ describe('native sidebar review registration', () => {
     expect(view.container.firstElementChild?.getAttribute('data-visible')).toBe('false')
     fireEvent.click(view.getByRole('button', { name: 'Open file' }))
     expect(openResource).toHaveBeenCalledWith(
-      'dsh-resource://file/session/session-a/%E4%B8%AD%E6%96%87%20%23.md',
+      'dsh-resource://file/session/session-a//workspace/%E4%B8%AD%E6%96%87%20%23.md',
     )
     view.rerender(<Title t={() => '审查'} />)
     expect(view.getByText('审查')).toBeTruthy()

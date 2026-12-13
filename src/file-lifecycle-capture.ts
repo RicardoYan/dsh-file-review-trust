@@ -4,12 +4,14 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type {
   PostToolDecision,
   ToolCallView,
   ToolDispatchExecution,
   ToolExecution,
   ToolExecutionResult,
+  ToolExecutionSuccess,
   ToolExecutionToken,
 } from '@deepseek-ai/dsh-tools'
 import { structuredPatch, type StructuredPatchHunk } from 'diff'
@@ -44,6 +46,16 @@ interface CapturedResult {
   readonly rootCallId: string
   readonly subCallId: string
 }
+
+export interface NestedReviewEvidence {
+  readonly execution: Readonly<ToolExecution>
+  readonly result: Readonly<ToolExecutionSuccess>
+  readonly snapshot: CapturedResult | undefined
+}
+
+export type ReadNestedReview = (
+  content: readonly ContentBlock[],
+) => NestedReviewEvidence | undefined
 
 function errorCode(error: unknown, code: string): boolean {
   return (
@@ -309,20 +321,21 @@ async function mergePresentedFiles(
   return [...merged, ...replacements.values()]
 }
 
-/** Register snapshot capture without changing mutation-tool success or failure semantics. */
-export function registerFileLifecycleCapture(ctx: Context): void {
+/** Register snapshot capture and expose local nested results to the PTC log adapter. */
+export function registerFileLifecycleCapture(ctx: Context): ReadNestedReview {
   const captured = new Map<ToolExecutionToken, CapturedResult>()
+  const nested = new WeakMap<readonly ContentBlock[], NestedReviewEvidence>()
 
   ctx.on(
     'tools/execute',
     async (exec: ToolDispatchExecution, next): Promise<ToolExecutionResult> => {
+      if (exec.host !== undefined) return next()
       const agent = exec.agent
       const cwd = agent?.session.header.cwd
       let paths: readonly string[] = []
       let callView: ToolCallView | undefined
       try {
-        const definition = ctx.tools.get(exec.name, agent)
-        callView = definition?.presentCall?.(exec.arguments)
+        callView = exec.definition?.presentCall?.(exec.arguments)
         paths = mutationPaths(callView)
       } catch {
         paths = []
@@ -345,9 +358,7 @@ export function registerFileLifecycleCapture(ctx: Context): void {
         const snapshots = snapshotFiles(paths, before, after)
         let presented: readonly PresentedFileChange[]
         try {
-          const resultView = ctx.tools
-            .get(exec.name, agent)
-            ?.presentResult?.(exec.arguments, result)
+          const resultView = exec.definition?.presentResult?.(exec.arguments, result)
           presented = normalizeMutationPresentation(callView, resultView)
         } catch {
           presented = normalizeMutationPresentation(callView, undefined)
@@ -374,6 +385,7 @@ export function registerFileLifecycleCapture(ctx: Context): void {
     'tools/post-execute',
     async (exec: ToolExecution, result, next): Promise<PostToolDecision> => {
       const decision = await next()
+      if (exec.parent !== undefined) return decision
       const snapshot = captured.get(exec.token)
       captured.delete(exec.token)
       if (
@@ -395,7 +407,15 @@ export function registerFileLifecycleCapture(ctx: Context): void {
     },
   )
 
-  ctx.on('tools/result', (exec: Readonly<ToolExecution>) => {
+  ctx.on('tools/result', (exec, result) => {
+    const snapshot = captured.get(exec.token)
     captured.delete(exec.token)
+    // PTC passes this exact, finalized content array to the log-copy waterfall.
+    // Do not put the plugin's marker in a program's result content.
+    if (exec.parent !== undefined && exec.host === undefined && !result.isError) {
+      nested.set(result.content, { execution: exec, result, snapshot })
+    }
   })
+
+  return (content) => nested.get(content)
 }

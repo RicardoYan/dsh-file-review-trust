@@ -1,8 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-executor-ptc'
+import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { describe, expect, it, vi } from 'vitest'
+import type { NestedReviewEvidence } from '../src/file-lifecycle-capture.ts'
 import { adaptPtcDispatchLog, registerPtcAdapter } from '../src/ptc-adapter.ts'
 import { boundedPtcFileReviewMarker, markerBlock, markerFromContent } from '../src/ptc-marker.ts'
 
@@ -34,9 +35,6 @@ function fixture(
   const agent = {
     session: options.snapshotEvents ? { snapshotEvents: () => events } : { events },
   }
-  const ctx = {
-    tools: { get: vi.fn(() => definition) },
-  } as unknown as Context
   const dispatch = {
     exec: { rootCallId: ROOT },
     agent,
@@ -45,7 +43,12 @@ function fixture(
     isError: options.isError ?? false,
     content: [{ type: 'text', text: 'complete result' }],
   } as unknown as PtcDispatchLog
-  return { ctx, dispatch }
+  const evidence = {
+    execution: { rootCallId: ROOT, callId: SUB, name: 'fixture', definition },
+    result: { isError: false, content: dispatch.content, value: 'result' },
+    snapshot: undefined,
+  } as unknown as NestedReviewEvidence
+  return { readReview: () => evidence, dispatch, evidence }
 }
 
 function marker(content: readonly unknown[]) {
@@ -56,7 +59,7 @@ describe('PTC Host Adapter', () => {
   // 验证适配器监听 rc.1 提供的 PTC 日志处理事件，并注册处理函数。
   it('registers on the rc.1 PTC log seam', () => {
     const on = vi.fn(() => () => true)
-    registerPtcAdapter({ on } as unknown as Context)
+    registerPtcAdapter({ on } as unknown as Context, () => undefined)
     expect(on).toHaveBeenCalledWith('tools/ptc-dispatch-log', expect.any(Function))
   })
 
@@ -111,13 +114,10 @@ describe('PTC Host Adapter', () => {
 
   // 验证处理嵌套 PTC 结果时优先保留实际捕获的文件生命周期快照，而非展示层推测。
   it('keeps captured lifecycle truth when shaping a nested PTC result', async () => {
-    const { ctx, dispatch } = fixture({
-      presentCall: () => ({
-        card: 'diff',
-        title: 'Write created.txt',
-        locations: [{ path: 'created.txt' }],
-        diffs: [{ path: 'created.txt', oldText: null, newText: 'created' }],
-      }),
+    const { dispatch, evidence } = fixture({
+      presentCall: () => {
+        throw new Error('captured evidence should win')
+      },
     })
     const captured = boundedPtcFileReviewMarker({
       turn: 3,
@@ -148,7 +148,11 @@ describe('PTC Host Adapter', () => {
     ] as unknown as ContentBlock[]
     ;(dispatch as { content: ContentBlock[] }).content = original
 
-    const content = await adaptPtcDispatchLog(ctx, dispatch, async () => original)
+    const content = await adaptPtcDispatchLog(
+      () => ({ ...evidence, snapshot: captured }),
+      dispatch,
+      async () => original,
+    )
 
     expect(
       content
@@ -161,7 +165,7 @@ describe('PTC Host Adapter', () => {
 
   // 验证优先记录工具已应用的结果差异，并保持原有日志文本不变，不暴露额外标记文本。
   it('prefers applied result diffs and keeps existing shaped text invisible', async () => {
-    const { ctx, dispatch } = fixture(
+    const { readReview, dispatch } = fixture(
       {
         presentCall: () => ({
           card: 'diff',
@@ -179,7 +183,7 @@ describe('PTC Host Adapter', () => {
       { snapshotEvents: true },
     )
     const next = vi.fn(async () => [{ type: 'text', text: 'shaped preview' }] as ContentBlock[])
-    const content = await adaptPtcDispatchLog(ctx, dispatch, next)
+    const content = await adaptPtcDispatchLog(readReview, dispatch, next)
 
     expect(next).toHaveBeenCalledOnce()
     expect(
@@ -209,7 +213,7 @@ describe('PTC Host Adapter', () => {
 
   // 验证工具结果对整次调用具有优先权，不将仅出现在调用意图中的文件混入已应用结果。
   it('treats an applied result as authoritative for the whole call', async () => {
-    const { ctx, dispatch } = fixture({
+    const { readReview, dispatch } = fixture({
       presentCall: () => ({
         card: 'diff',
         title: 'Edit two files',
@@ -225,7 +229,11 @@ describe('PTC Host Adapter', () => {
       }),
     })
 
-    const content = await adaptPtcDispatchLog(ctx, dispatch, async () => [] as ContentBlock[])
+    const content = await adaptPtcDispatchLog(
+      readReview,
+      dispatch,
+      async () => [] as ContentBlock[],
+    )
     expect(marker(content)?.files).toEqual([
       {
         path: 'applied.txt',
@@ -247,7 +255,7 @@ describe('PTC Host Adapter', () => {
       presentResult: () => ({ card: 'generic', title: 'Done' }),
     })
     const intentContent = await adaptPtcDispatchLog(
-      intent.ctx,
+      intent.readReview,
       intent.dispatch,
       async () => [] as ContentBlock[],
     )
@@ -268,7 +276,7 @@ describe('PTC Host Adapter', () => {
       }),
     })
     const pathContent = await adaptPtcDispatchLog(
-      pathOnly.ctx,
+      pathOnly.readReview,
       pathOnly.dispatch,
       async () => [] as ContentBlock[],
     )
@@ -289,7 +297,7 @@ describe('PTC Host Adapter', () => {
       }),
     })
     const deleteContent = await adaptPtcDispatchLog(
-      uncapturedDelete.ctx,
+      uncapturedDelete.readReview,
       uncapturedDelete.dispatch,
       async () => [] as ContentBlock[],
     )
@@ -311,7 +319,7 @@ describe('PTC Host Adapter', () => {
       presentResult: () => ({ card: 'diff', diffs: [] }),
     })
     const noChangeContent = await adaptPtcDispatchLog(
-      noChange.ctx,
+      noChange.readReview,
       noChange.dispatch,
       async () => [] as ContentBlock[],
     )
@@ -359,8 +367,10 @@ describe('PTC Host Adapter', () => {
         { events: [] },
       ),
     ]
-    for (const { ctx, dispatch } of cases) {
-      await expect(adaptPtcDispatchLog(ctx, dispatch, async () => shaped)).resolves.toBe(shaped)
+    for (const { readReview, dispatch } of cases) {
+      await expect(adaptPtcDispatchLog(readReview, dispatch, async () => shaped)).resolves.toBe(
+        shaped,
+      )
     }
   })
 
@@ -378,11 +388,16 @@ describe('PTC Host Adapter', () => {
       { type: 'text', text: 'kept' },
       markerBlock(forged),
     ] as unknown as ContentBlock[]
-    const { ctx, dispatch } = fixture({
+    const { dispatch } = fixture({
       presentCall: () => ({ card: 'generic', title: 'Read', kind: 'read' }),
     })
+    ;(dispatch as { content: ContentBlock[] }).content = shaped
 
-    const content = await adaptPtcDispatchLog(ctx, dispatch, async () => shaped)
+    const content = await adaptPtcDispatchLog(
+      () => undefined,
+      dispatch,
+      async () => shaped,
+    )
 
     expect(content.map((block) => (block.type === 'text' ? block.text : '')).join('')).toBe('kept')
     expect(marker(content)).toBeNull()

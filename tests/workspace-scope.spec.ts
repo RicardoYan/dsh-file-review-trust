@@ -2,17 +2,15 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FileReviewRequest } from '../src/change-types.ts'
 import { FileReviewService } from '../src/file-review-service.ts'
-import { apply, inject } from '../src/index.ts'
 import { markerFromContent } from '../src/ptc-marker.ts'
 import { realMissingPath, workspaceScope } from '../src/workspace-scope.ts'
+import { createHost, executeTool } from './host.ts'
 
 const roots: string[] = []
 let ctx: Context | undefined
@@ -139,13 +137,8 @@ describe('undo / redo', () => {
 
 describe('capture', () => {
   async function mount(cwd: string) {
-    ctx = new Context()
-    await ctx.plugin(SystemPrompt, { persona: '' })
-    await ctx.plugin(Tools, {})
-    // DSH 0.2.2 moved tool dispatch into a selectable executor; without one
-    // mounted `tools.execute` throws `ToolExecutorUnavailableError`.
-    await ctx.plugin(NativeExecutor, {})
-    await ctx.plugin({ apply, inject }).await()
+    const host = await createHost(cwd)
+    ctx = host.ctx
     ctx.tools.register(
       defineTool({
         name: 'fixture_edit',
@@ -167,46 +160,23 @@ describe('capture', () => {
         },
       }),
     )
+    return host
   }
 
-  async function run(cwd: string, path: string, callId: string) {
-    const agent = {
-      session: {
-        header: { cwd },
-        // DSH 0.2.2's native executor appends settlement events through
-        // `session.append` and reads `.seq` off the return value.
-        append() {
-          return { seq: 0 }
-        },
-        events: [
-          {
-            seq: 0,
-            time: 0,
-            type: 'tool/call',
-            data: { turn: 1, step: 1, callId, name: 'fixture_edit', arguments: '{}' },
-          },
-        ],
-      },
-    } as unknown as Agent
-    // DSH 0.2.2 replaced the single-call signature with a batch: `execute`
-    // takes `{ calls, agent, signal, log }` and returns `{ results }`.
-    const batch = await ctx!.tools.execute({
-      calls: [{ type: 'tool_call', id: callId, name: 'fixture_edit', arguments: JSON.stringify({ path, content: 'new\n' }) }],
-      agent,
-      signal: new AbortController().signal,
-      log: { turn: 1, step: 1 },
+  async function run(host: Awaited<ReturnType<typeof mount>>, path: string) {
+    const { callId, result } = await executeTool(host.ctx, host.agent, 'fixture_edit', {
+      path,
+      content: 'new\n',
     })
-    const result = batch.results[0]?.result
-    if (result === undefined) throw new Error('tool batch returned no result')
     return markerFromContent(result.content, { rootCallId: callId, subCallId: callId })
   }
 
   it('records a file outside the workspace with a real diff', async () => {
     const { cwd, outside } = await layout()
     const file = join(outside, 'a.txt')
-    await mount(cwd)
+    const host = await mount(cwd)
     await writeFile(file, 'old\n')
-    const marker = await run(cwd, file, 'c2')
+    const marker = await run(host, file)
     expect(marker?.files).toEqual([
       {
         path: file,
@@ -224,8 +194,8 @@ describe('capture', () => {
     await mkdir(target, { recursive: true })
     await writeFile(join(target, 'a.txt'), 'old\n')
     await symlink(target, join(cwd, 'tools'), 'junction')
-    await mount(cwd)
-    const marker = await run(cwd, 'tools/a.txt', 'c6')
+    const host = await mount(cwd)
+    const marker = await run(host, 'tools/a.txt')
     expect(marker?.files.map((f) => f.path)).toEqual(['tools/a.txt'])
   })
 })

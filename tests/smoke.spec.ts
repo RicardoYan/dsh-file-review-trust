@@ -25,6 +25,7 @@ describe('file review smoke', () => {
     const createdPath = join(root, 'created.txt')
     const deletedPath = join(root, 'deleted.txt')
     await writeFile(deletedPath, 'before deletion\n', { mode: 0o600 })
+    const deletedMode = (await lstat(deletedPath)).mode & 0o777
 
     const host = await createHost(root)
     ctx = host.ctx
@@ -66,7 +67,7 @@ describe('file review smoke', () => {
     })
     await expect(access(createdPath)).rejects.toThrow()
     expect(await readFile(deletedPath, 'utf8')).toBe('before deletion\n')
-    expect((await lstat(deletedPath)).mode & 0o777).toBe(0o600)
+    expect((await lstat(deletedPath)).mode & 0o777).toBe(deletedMode)
 
     expect(await service.apply(agent, { ...request, action: 'redo' })).toEqual({
       files: [

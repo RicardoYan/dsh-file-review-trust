@@ -5,7 +5,7 @@
  */
 import type { TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client';
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client';
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { ProducedFileDiff, ProducedFileReview } from '../change-types.ts';
 export type { ProducedFileDiff, ProducedFileReview } from '../change-types.ts';
 interface ProducedPath {
@@ -52,7 +52,7 @@ export declare function reviewsForClosing(data: Readonly<DeliverablesTurnData> |
  */
 export declare function producedForClosing(data: Readonly<DeliverablesTurnData> | undefined): readonly string[];
 /**
- * Claim the turn-tail chain only when its closing turn produced files.
+ * Contribute a turn-tail item only when its closing turn produced files.
  * @param owner - Turn-tail owner currency for the closing assistant.
  * @returns Produced-file reviews as the component's match, or null to decline before mount.
  */

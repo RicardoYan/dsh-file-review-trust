@@ -8,9 +8,9 @@ import type {
   ConversationMatch,
   ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/client'
+import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { ProducedFileDiff, ProducedFileReview } from '../change-types.ts'
 import { markerFromContent, type PtcFileReviewMarker } from '../ptc-marker.ts'
 
@@ -131,7 +131,7 @@ export function producedForClosing(
 }
 
 /**
- * Claim the turn-tail chain only when its closing turn produced files.
+ * Contribute a turn-tail item only when its closing turn produced files.
  * @param owner - Turn-tail owner currency for the closing assistant.
  * @returns Produced-file reviews as the component's match, or null to decline before mount.
  */

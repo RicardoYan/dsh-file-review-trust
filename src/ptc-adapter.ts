@@ -3,12 +3,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-executor-ptc'
+import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { ToolCallView, ToolResultView } from '@deepseek-ai/dsh-tools'
+import type { ReadNestedReview } from './file-lifecycle-capture.ts'
 import {
   boundedPtcFileReviewMarker,
   markerBlock,
-  markerFromContent,
   normalizeMutationPresentation,
 } from './ptc-marker.ts'
 import { sessionEvents } from './session-events.ts'
@@ -103,7 +103,7 @@ function sanitizeLoggedContent(content: ContentBlock[]): ContentBlock[] {
  * Any Adapter failure degrades to the already-shaped content.
  */
 export async function adaptPtcDispatchLog(
-  ctx: Context,
+  readReview: ReadNestedReview,
   dispatch: PtcDispatchLog,
   next: () => Promise<ContentBlock[]>,
 ): Promise<ContentBlock[]> {
@@ -115,31 +115,27 @@ export async function adaptPtcDispatchLog(
     if (start === null) return loggedContent
     const root = rootCall(events, start.rootCallId)
     if (root === null) return loggedContent
-    const captured = markerFromContent(dispatch.content, {
-      rootCallId: start.rootCallId,
-      subCallId: start.subCallId,
-    })
-    const definition = ctx.tools.get(dispatch.name, dispatch.agent)
-    if (definition === undefined) return loggedContent
-    const call =
-      definition.presentCall === undefined
-        ? ({ kind: 'ok', view: undefined } as const)
-        : present<ToolCallView>(() => definition.presentCall?.(start.arguments))
-    if (call.kind === 'error') return loggedContent
-    const result =
-      definition.presentResult === undefined
-        ? ({ kind: 'ok', view: undefined } as const)
-        : present<ToolResultView>(() =>
-            definition.presentResult?.(start.arguments, {
-              content: dispatch.content,
-              isError: false,
-            }),
-          )
-    if (result.kind === 'error') return loggedContent
-    const files =
-      captured !== null && captured.turn === root.turn && captured.step === root.step
-        ? captured.files
-        : normalizeMutationPresentation(call.view, result.view)
+    const evidence = readReview(dispatch.content)
+    if (
+      evidence === undefined ||
+      evidence.execution.rootCallId !== start.rootCallId ||
+      evidence.execution.callId !== start.subCallId ||
+      evidence.execution.name !== dispatch.name
+    )
+      return loggedContent
+    const captured = evidence.snapshot
+    let files =
+      captured?.turn === root.turn && captured.step === root.step ? captured.files : undefined
+    if (files === undefined) {
+      const definition = evidence.execution.definition
+      if (definition === undefined) return loggedContent
+      const call = present<ToolCallView>(() => definition.presentCall?.(start.arguments))
+      const result = present<ToolResultView>(() =>
+        definition.presentResult?.(start.arguments, evidence.result),
+      )
+      if (call.kind === 'error' || result.kind === 'error') return loggedContent
+      files = normalizeMutationPresentation(call.view, result.view)
+    }
     if (files.length === 0) return loggedContent
     const marker = boundedPtcFileReviewMarker({
       turn: root.turn,
@@ -157,8 +153,8 @@ export async function adaptPtcDispatchLog(
 }
 
 /** Register the Adapter on the awaited PTC log-copy seam. */
-export function registerPtcAdapter(ctx: Context): () => boolean {
+export function registerPtcAdapter(ctx: Context, readReview: ReadNestedReview): () => boolean {
   return ctx.on('tools/ptc-dispatch-log', (dispatch, next) =>
-    adaptPtcDispatchLog(ctx, dispatch, next),
+    adaptPtcDispatchLog(readReview, dispatch, next),
   )
 }

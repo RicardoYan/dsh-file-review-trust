@@ -31,11 +31,15 @@ function parsePackOutput(output) {
 }
 
 try {
-  const result = spawnSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
+  const npmCli = process.env.npm_execpath
+  const command = npmCli === undefined ? 'npm' : process.execPath
+  const args = ['pack', '--dry-run', '--ignore-scripts', '--json']
+  const result = spawnSync(command, npmCli === undefined ? args : [npmCli, ...args], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, HUSKY: '0', npm_config_cache: cache },
   })
+  if (result.error !== undefined) throw result.error
   if (result.status !== 0) throw new Error(result.stderr || result.stdout)
   const [pack] = parsePackOutput(result.stdout)
   const files = new Set(pack.files.map((entry) => entry.path))

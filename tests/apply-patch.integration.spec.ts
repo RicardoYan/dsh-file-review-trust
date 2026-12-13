@@ -30,9 +30,7 @@ describe('安装配置中的 apply_patch', () => {
     const { ctx, agent, root } = await host()
     const service = ctx.get('fileReview') as FileReviewService | undefined
     if (service === undefined) throw new Error('文件审查服务没有启动')
-    expect(ctx.tools.definitions(agent).filter((tool) => tool.name === 'apply_patch')).toHaveLength(
-      1,
-    )
+    expect(ctx.tools.getAll(agent).filter((tool) => tool.name === 'apply_patch')).toHaveLength(1)
 
     for (let iteration = 0; iteration < 25; iteration++) {
       const before = `中文内容 ${iteration}\n原始内容\n`
@@ -135,9 +133,7 @@ describe('安装配置中的 apply_patch', () => {
         applyPatch: true,
       })
       .await()
-    expect(ctx.tools.definitions(agent).filter((tool) => tool.name === 'apply_patch')).toHaveLength(
-      1,
-    )
+    expect(ctx.tools.getAll(agent).filter((tool) => tool.name === 'apply_patch')).toHaveLength(1)
     const { result } = await executeTool(ctx, agent, 'apply_patch', {
       input: '*** Begin Patch\n*** Add File: scoped.txt\n+scoped\n*** End Patch',
     })

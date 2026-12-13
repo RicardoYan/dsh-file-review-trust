@@ -1,12 +1,13 @@
 /** Host Adapter: project nested PTC tool presentations into their durable log copy. */
 import type { Context } from '@deepseek-ai/cordis';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
-import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-executor-ptc';
+import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-registry-ptc';
+import type { ReadNestedReview } from './file-lifecycle-capture.ts';
 /**
  * Await the existing log shapers, then append this plugin's invisible marker.
  * Any Adapter failure degrades to the already-shaped content.
  */
-export declare function adaptPtcDispatchLog(ctx: Context, dispatch: PtcDispatchLog, next: () => Promise<ContentBlock[]>): Promise<ContentBlock[]>;
+export declare function adaptPtcDispatchLog(readReview: ReadNestedReview, dispatch: PtcDispatchLog, next: () => Promise<ContentBlock[]>): Promise<ContentBlock[]>;
 /** Register the Adapter on the awaited PTC log-copy seam. */
-export declare function registerPtcAdapter(ctx: Context): () => boolean;
+export declare function registerPtcAdapter(ctx: Context, readReview: ReadNestedReview): () => boolean;
 //# sourceMappingURL=ptc-adapter.d.ts.map

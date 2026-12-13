@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as React from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
@@ -21,7 +22,7 @@ describe('published browser artifact', () => {
         handoff = value
       },
     }
-    const artifact = pathToFileURL(new URL('../lib/client.js', import.meta.url).pathname)
+    const artifact = pathToFileURL(resolve('lib/client.js'))
     await import(/* @vite-ignore */ `${artifact.href}?test=${String(Date.now())}`)
 
     expect(handoff?.id).toBe('dsh-file-review-trust')

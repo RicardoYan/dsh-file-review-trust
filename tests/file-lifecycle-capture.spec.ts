@@ -22,6 +22,48 @@ async function workspace(): Promise<string> {
 }
 
 describe('工具文件变更记录', () => {
+  it('记录 PTC 根下的真实 apply_patch 子调用且只在日志中加审查标记', async () => {
+    const root = await workspace()
+    const host = await createHost(root, 'ptc')
+    ctx = host.ctx
+    const { agent } = host
+    expect(ctx.tools.get('apply_patch', agent)).toBeUndefined()
+    let nestedContent: readonly unknown[] | undefined
+    ctx.on('tools/result', (exec, result) => {
+      if (exec.parent !== undefined && exec.name === 'apply_patch') nestedContent = result.content
+    })
+    const { callId, result } = await executeTool(ctx, agent, 'run_code', {
+      code: '*** Begin Patch\n*** Add File: created.txt\n+created\n*** End Patch',
+      description: 'Create a test file',
+    })
+
+    expect(result.isError).toBe(false)
+    const dispatch = agent.session
+      .snapshotEvents()
+      .find((event) => event.type === 'tool/ptc-dispatch')
+    expect(dispatch?.data.rootCallId).toBe(callId)
+    if (dispatch === undefined || nestedContent === undefined)
+      throw new Error('PTC binding did not settle')
+    const subCallId = dispatch.data.subCallId
+    expect(markerFromContent(nestedContent, { rootCallId: callId, subCallId })).toBeNull()
+    const marker = markerFromContent(dispatch.data.content, { rootCallId: callId, subCallId })
+    if (marker === null) throw new Error('PTC log has no review marker')
+    expect(marker.files).toEqual([
+      expect.objectContaining({
+        path: 'created.txt',
+        diffs: [
+          expect.objectContaining({
+            newText: 'created\n',
+            lifecycle: expect.objectContaining({ kind: 'create' }),
+          }),
+        ],
+      }),
+    ])
+    const request = { action: 'undo' as const, files: marker.files }
+    expect((await ctx.fileReview.apply(agent, request)).files[0]?.state).toBe('undone')
+    await expect(access(join(root, 'created.txt'))).rejects.toThrow()
+  })
+
   it('记录原生 write 工具创建文件的内容和权限', async () => {
     const root = await workspace()
     const host = await createHost(root)
@@ -56,6 +98,7 @@ describe('工具文件变更记录', () => {
   it('记录 apply_patch 删除文件之前的内容和权限', async () => {
     const root = await workspace()
     await writeFile(join(root, 'deleted.txt'), 'deleted', { mode: 0o600 })
+    const deletedMode = (await lstat(join(root, 'deleted.txt'))).mode & 0o777
     const host = await createHost(root)
     ctx = host.ctx
     const { callId, result } = await executeTool(ctx, host.agent, 'apply_patch', {
@@ -75,7 +118,7 @@ describe('工具文件变更记录', () => {
             newText: '',
             oldStart: 1,
             newStart: 1,
-            lifecycle: { kind: 'delete', mode: 0o600 },
+            lifecycle: { kind: 'delete', mode: deletedMode },
           },
         ],
       },
@@ -194,6 +237,8 @@ describe('工具文件变更记录', () => {
     await writeFile(join(root, 'edited.txt'), 'old\n')
     await writeFile(join(root, 'deleted.txt'), 'deleted\n', { mode: 0o600 })
     await writeFile(join(root, 'source.txt'), 'before move\n', { mode: 0o640 })
+    const deletedMode = (await lstat(join(root, 'deleted.txt'))).mode & 0o777
+    const sourceMode = (await lstat(join(root, 'source.txt'))).mode & 0o777
     const host = await createHost(root)
     ctx = host.ctx
     const { callId, result } = await executeTool(ctx, host.agent, 'apply_patch', {
@@ -246,7 +291,7 @@ describe('工具文件变更记录', () => {
           diffs: [
             expect.objectContaining({
               oldText: 'deleted\n',
-              lifecycle: { kind: 'delete', mode: 0o600 },
+              lifecycle: { kind: 'delete', mode: deletedMode },
             }),
           ],
         }),
@@ -255,7 +300,7 @@ describe('工具文件变更记录', () => {
           diffs: [
             expect.objectContaining({
               oldText: 'before move\n',
-              lifecycle: { kind: 'delete', mode: 0o640 },
+              lifecycle: { kind: 'delete', mode: sourceMode },
             }),
           ],
         }),

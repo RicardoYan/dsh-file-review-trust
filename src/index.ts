@@ -56,6 +56,5 @@ export function apply(ctx: Context): void {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
   })
   new FileReviewService(ctx)
-  registerFileLifecycleCapture(ctx)
-  registerPtcAdapter(ctx)
+  registerPtcAdapter(ctx, registerFileLifecycleCapture(ctx))
 }

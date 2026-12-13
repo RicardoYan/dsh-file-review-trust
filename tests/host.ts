@@ -1,57 +1,56 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { load } from 'js-yaml'
-import { z } from 'zod'
 import { Context } from '@deepseek-ai/cordis'
-import Agents, { type Agent } from '@deepseek-ai/dsh-agent'
-import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import {
+  mountAgentLoopTestDependencies,
+  mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import Llm, { ToolCallId } from '@deepseek-ai/dsh-llm'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import {
+  PtcRuntime,
+  type PtcRunRequest,
+  type PtcRunResult,
+  type PtcRunSpec,
+} from '@deepseek-ai/dsh-ptc-runtime'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as FileTools from '@deepseek-ai/dsh-tool-fs'
-import Tools from '@deepseek-ai/dsh-tools'
-import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as FileReview from '../src/index.ts'
 
-/** 使用实际的 Session、Agent 和文件工具执行测试。 */
-export async function createHost(cwd: string): Promise<{ ctx: Context; agent: Agent }> {
-  const ctx = new Context()
-  await ctx.plugin(Sessions).await()
-  await ctx.plugin(SessionProjections).await()
-  await ctx.plugin(Agents).await()
-  await ctx.plugin(Llm).await()
-  await ctx.plugin(SystemPrompt).await()
-  await ctx.plugin(Tools).await()
-  await ctx.plugin(NativeExecutor).await()
-  await ctx.plugin(AgentLoop).await()
-  await ctx.plugin(LocalFileSystem, { cwd }).await()
-  await ctx.plugin(WorkingDirectory).await()
-  await ctx.plugin(FileTools).await()
-  const bundle = z
-    .array(
-      z.object({
-        insert: z
-          .array(z.object({ id: z.string(), name: z.string(), config: z.unknown().optional() }))
-          .optional(),
-      }),
-    )
-    .parse(load(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')))
-  const patchTool = bundle
-    .flatMap((entry) => entry.insert ?? [])
-    .find((entry) => entry.id === 'file-review-apply-patch')
-  if (patchTool?.name !== '@deepseek-ai/dsh-tool-fs') {
-    throw new Error('插件安装配置缺少官方 apply_patch 工具')
+/** Use the actual PTC registry/pipeline with a deterministic worker substitute. */
+class PatchBindingRuntime extends PtcRuntime {
+  readonly language = 'typescript'
+  readonly isolation = 'test-fixture'
+
+  resolve(request: PtcRunRequest): PtcRunSpec {
+    return { ...request, cwd: request.cwd ?? '', timeoutMs: request.timeoutMs ?? null }
   }
-  await ctx.plugin(FileTools, FileTools.Config(patchTool.config)).await()
-  await ctx.plugin(FileReview).await()
-  const handle = await ctx.agents.create({ sessionId: SessionId(randomUUID()), meta: { cwd } })
-  return { ctx, agent: handle.agent }
+
+  async run(spec: PtcRunSpec): Promise<PtcRunResult> {
+    const patch = spec.bindings.find(({ global }) => global === 'tools')?.functions.apply_patch
+    if (patch === undefined) throw new Error('PTC test runtime has no apply_patch binding')
+    await patch({ input: spec.program })
+    return { output: [] }
+  }
 }
 
-/** 通过新版执行器记录真实的工具调用和执行结果。 */
+/** 使用实际的 Session、Agent 和文件工具执行测试。 */
+export async function createHost(
+  cwd: string,
+  mode: 'native' | 'ptc' = 'native',
+): Promise<{ ctx: Context; agent: Agent }> {
+  const ctx = new Context()
+  await ctx.plugin(LocalFileSystem, { cwd }).await()
+  if (mode === 'ptc') await ctx.plugin(PatchBindingRuntime).await()
+  await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, tools: { mode } })
+  const harness = await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(FileTools).await()
+  await ctx.plugin(FileReview).await()
+  const agent = await harness.create(SessionId(randomUUID()), {}, { cwd })
+  return { ctx, agent }
+}
+
+/** 通过新版根注册表记录真实的工具调用和执行结果。 */
 export async function executeTool(
   ctx: Context,
   agent: Agent,
