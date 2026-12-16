@@ -4,7 +4,7 @@
 
 **无需离开 DeepSeek Harness Web，即可立即审查 Agent 刚刚修改的每个文件。**
 
-[![Adapted DSH CLI version](https://img.shields.io/badge/DSH_CLI-0.3.0--rc.2-4f46e5?style=flat-square)](package.json)
+[![Adapted DSH CLI version](https://img.shields.io/badge/DSH_CLI-0.3.0--rc.3-4f46e5?style=flat-square)](package.json)
 ![Web profile](https://img.shields.io/badge/profile-Web-0ea5e9?style=flat-square)
 [![npm version](https://img.shields.io/npm/v/dsh-file-review?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-file-review)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-file-review?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-file-review)
@@ -23,11 +23,11 @@
 > 1. **工作区之外的文件改动也能审阅、撤销**。原版只认会话目录；这个分支去掉了这条边界，所以经目录链接（比如 `tools/` junction）写出去、真实路径在别处的文件，同样会进清单、同样能撤回来。
 > 2. **侧边栏里的子智能体对话也能打开审阅。** DSH 只允许插件往「已被 adopt 的会话」的侧边栏开页签，而 adopt 只发生在主栏显示的那个会话；渲染在侧边栏里的子会话永远拿不到，于是这次打开被**静默丢弃**（不报错）。现在退回当前显示的侧边栏打开，审阅目标里带着稿件所属的会话，所以审的是子会话自己那一轮。
 >
-> 下方安装命令使用已发布的 `v0.9.1-trust.3` 标签，适用 DSH 0.3.0-rc.2。安装前先卸载原版，两者不能同时装。
+> 下方安装命令使用已发布的 `v0.9.1-trust.4` 标签，适用 DSH 0.3.0-rc.3。安装前先卸载原版，两者不能同时装。
 >
 > ```sh
 > dsh plugin --profile desktop remove dsh-file-review
-> dsh plugin --profile desktop add github:RicardoYan/dsh-file-review-trust#v0.9.1-trust.3
+> dsh plugin --profile desktop add github:RicardoYan/dsh-file-review-trust#v0.9.1-trust.4
 > ```
 >
 > 版本号 `<原版版本>-trust.<n>`。下面是原版的说明。
@@ -55,7 +55,7 @@
 
 ## 兼容性声明
 
-当前源码适配 DSH `0.3.0-rc.2` 及 `0.3.x` 版本线。准确的 DSH 范围和 Node.js 要求见 [package.json](package.json) 中的 `engines`。
+当前源码适配 DSH `0.3.0-rc.3` 及 `0.3.x` 版本线。准确的 DSH 范围和 Node.js 要求见 [package.json](package.json) 中的 `engines`。
 
 超出该范围时，DSH 会拒绝加载插件。如果仍想使用（风险自负），可以为对应的精确版本授予豁免：
 

@@ -4,7 +4,7 @@
 
 **Review every file an agent just changed—without leaving DeepSeek Harness Web.**
 
-[![Adapted DSH CLI version](https://img.shields.io/badge/DSH_CLI-0.3.0--rc.2-4f46e5?style=flat-square)](package.json)
+[![Adapted DSH CLI version](https://img.shields.io/badge/DSH_CLI-0.3.0--rc.3-4f46e5?style=flat-square)](package.json)
 ![Web profile](https://img.shields.io/badge/profile-Web-0ea5e9?style=flat-square)
 [![npm version](https://img.shields.io/npm/v/dsh-file-review?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-file-review)
 [![npm downloads](https://img.shields.io/npm/dm/dsh-file-review?style=flat-square&logo=npm)](https://www.npmjs.com/package/dsh-file-review)
@@ -23,11 +23,11 @@ English · [简体中文](README.zh.md)
 > 1. **Changes to files outside the workspace can be reviewed and undone too.** The upstream scope was the session directory; this fork drops the boundary, so a file written through a directory link (a `tools/` junction, say) is listed and can be toggled back while its real path lives elsewhere.
 > 2. **Review also opens from a subagent conversation hosted in the right sidebar.** DSH only lets a plugin open a tab in a Session whose sidebar store was adopted, which happens for the Session the main column shows; a child conversation rendered inside the sidebar never gets one, so the open was dropped silently. The review now falls back to the sidebar that is showing, and carries the reviewed Session with it, so the child's own turn is what gets reviewed.
 >
-> The installation commands below use the published `v0.9.1-trust.3` tag for DSH 0.3.0-rc.2. Remove the original plugin first; the two cannot be installed together.
+> The installation commands below use the published `v0.9.1-trust.4` tag for DSH 0.3.0-rc.3. Remove the original plugin first; the two cannot be installed together.
 >
 > ```sh
 > dsh plugin --profile desktop remove dsh-file-review
-> dsh plugin --profile desktop add github:RicardoYan/dsh-file-review-trust#v0.9.1-trust.3
+> dsh plugin --profile desktop add github:RicardoYan/dsh-file-review-trust#v0.9.1-trust.4
 > ```
 >
 > Versions are `<upstream version>-trust.<n>`. The upstream documentation follows.
@@ -55,7 +55,7 @@ English · [简体中文](README.zh.md)
 
 ## Compatibility
 
-This source tree targets DSH `0.3.0-rc.2` and the `0.3.x` line. The exact DSH range and Node.js requirement are in `engines` in [package.json](package.json).
+This source tree targets DSH `0.3.0-rc.3` and the `0.3.x` line. The exact DSH range and Node.js requirement are in `engines` in [package.json](package.json).
 
 Outside that range, DSH refuses to load the plugin. To run it anyway at your own risk, grant an exemption for the exact versions involved:
 
