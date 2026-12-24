@@ -2,5 +2,5 @@
 # CI checks structure and requires both languages to change together. After confirming
 # that their meaning is aligned, update this record with:
 #   npm run update:readme-i18n
-README.md: f50ea8daa02fb040ae849ebe5c9144c900911c53
-README.zh.md: e420cd1e599be98b1db3c9a54875a6b7640bb63a
+README.md: 35a3b5b8d39ba5ab3137db35b38efccd165ff10e
+README.zh.md: 6454c285c23d8b0445fa208d1bab804cc87c6ab8
